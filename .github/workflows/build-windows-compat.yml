@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 55bf3eae0382aa1273579da3622f7937fc946381
+          ref: bd67715df975a3c761307c537e3533031c7b66d9
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           gcc --version
-          go build -trimpath -ldflags "-X main.version=bin-v5.1.0-pr1681.55bf3ea -buildid= -s -w -extldflags '-Wl,-Brepro -static'" -o caveman-proxy.exe ./proxy/cmd/caveman-proxy
+          go build -trimpath -ldflags "-X main.version=bin-v5.1.0-pr1681.bd67715 -buildid= -s -w -extldflags '-Wl,--no-insert-timestamp -static'" -o caveman-proxy.exe ./proxy/cmd/caveman-proxy
           go test -trimpath -run 'TestReleaseShapeSubscriptionReadOfTypeScriptCompresses|TestCompatCacheRead|TestCompatEpochDiscount|TestCacheEconomicsGate|TestEpochCompaction' ./proxy/internal/config ./proxy/internal/gateway ./proxy/internal/standalone
           go version -m caveman-proxy.exe | grep CGO_ENABLED=1
           sha256sum caveman-proxy.exe
@@ -34,3 +34,18 @@ jobs:
           path: caveman-proxy.exe
           retention-days: 1
           if-no-files-found: error
+
+  linux-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bd67715df975a3c761307c537e3533031c7b66d9
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - run: go test -timeout 6m ./proxy/internal/config ./proxy/internal/gateway ./proxy/internal/standalone
+        env:
+          CGO_ENABLED: '1'
