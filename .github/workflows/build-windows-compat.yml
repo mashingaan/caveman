@@ -1,0 +1,36 @@
+name: Windows compat proxy
+on:
+  push:
+    branches: [build-windows-compat-55bf3ea]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      CGO_ENABLED: '1'
+      CC: gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 55bf3eae0382aa1273579da3622f7937fc946381
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Build and verify Windows proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcc --version
+          go build -trimpath -ldflags "-X main.version=bin-v5.1.0-pr1681.55bf3ea -buildid= -s -w -extldflags '-Wl,-Brepro -static'" -o caveman-proxy.exe ./proxy/cmd/caveman-proxy
+          go test -trimpath -run 'TestReleaseShapeSubscriptionReadOfTypeScriptCompresses|TestCompatCacheRead|TestCompatEpochDiscount|TestCacheEconomicsGate|TestEpochCompaction' ./proxy/internal/config ./proxy/internal/gateway ./proxy/internal/standalone
+          go version -m caveman-proxy.exe | grep CGO_ENABLED=1
+          sha256sum caveman-proxy.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-compat-proxy
+          path: caveman-proxy.exe
+          retention-days: 1
+          if-no-files-found: error
