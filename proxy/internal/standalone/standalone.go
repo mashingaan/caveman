@@ -381,6 +381,7 @@ func New(cfg config.Config, sink gateway.TelemetrySink, opts Options) *gateway.S
 		ToolSchemaStrip:      cfg.ToolSchemaStrip,
 		BreakpointPlan:       cfg.BreakpointPlan,
 		EpochCompact:         cfg.EpochCompact,
+		ToolProfiles:         cfg.ToolProfiles,
 		HTTPClient:           client,
 		Logger:               opts.Logger,
 		MetricsToken:         cfg.MetricsToken,
@@ -869,4 +870,9 @@ func StandaloneHTTPClient(cfg config.Config, timeout time.Duration) *http.Client
 	}
 	client.Timeout = timeout
 	return client
+}
+
+// WithToolTrim creates a request-local view without copying the warning mutex.
+func (c *engineCompressor) WithToolTrim(level string) gateway.Compressor {
+	return &engineCompressor{eng: c.eng, store: c.store, logger: c.logger, trimLevel: normalizeTrimLevel(level)}
 }

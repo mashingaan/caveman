@@ -1775,7 +1775,21 @@ func (s *Server) rewriteRequest(
 	if s.compressor == nil {
 		return nil
 	}
-	richComp, richAware := s.compressor.(RichQueryAwareCompressor)
+	active := s.compressor
+	var feedback *retrievalWindow
+	var profileScope string
+	if len(lockedRoutes) == 0 && len(s.toolProfiles) > 0 {
+		profile := s.toolProfiles[meta.Endpoint+"|"+meta.Model]
+		if profile == "adaptive" && sessionID != "" && s.prefixCache != nil && strings.HasSuffix(meta.Endpoint, "/chat/completions") {
+			feedback = newRetrievalWindow(body)
+			profileScope = "|feedback-v1:" + epochConversationKey(sessionID, meta.Endpoint, meta.Model, nil)
+		} else if profile == "balanced" || profile == "smart_max" {
+			if p, ok := active.(interface{ WithToolTrim(string) Compressor }); ok {
+				active = p.WithToolTrim(profile)
+			}
+		}
+	}
+	richComp, richAware := active.(RichQueryAwareCompressor)
 	blocks, reassemble, ok := s.extractRewritable(adapter, body, meta, len(lockedRoutes) > 0 || richAware)
 	if !ok {
 		return nil
@@ -1838,9 +1852,9 @@ func (s *Server) rewriteRequest(
 
 	query, richQuery := extractRichCompressionQuery(meta.Provider, meta.Endpoint, body)
 	blockQueries := extractBlockCompressionQueries(meta.Provider, meta.Endpoint, body, blocks, query, richQuery)
-	queryComp, queryAware := s.compressor.(QueryAwareCompressor)
+	queryComp, queryAware := active.(QueryAwareCompressor)
 	var toolResultScopeSuffix string
-	if scoped, ok := s.compressor.(CacheScopeQualifier); ok {
+	if scoped, ok := active.(CacheScopeQualifier); ok {
 		toolResultScopeSuffix = scoped.ToolResultCacheScope()
 	}
 	activeRoutes := make([]bool, len(lockedRoutes))
@@ -1876,6 +1890,7 @@ func (s *Server) rewriteRequest(
 			// Replay aged blocks already frozen into a prior compacted epoch
 			// byte-identically so every turn extends the compacted prefix (0 bust).
 			if entry, ok := epochFrozen[origDigest]; ok {
+				feedback.observe(i, block, entry.handle)
 				use(i, entry.replacement, entry.handle)
 				blockEpochFrozen[i] = true
 				continue
@@ -1894,6 +1909,9 @@ func (s *Server) rewriteRequest(
 		cacheScope := "unlocked" + s.toolSchemaCacheScope()
 		if len(lockedRoutes) == 0 && block.kind == "tool_result" && toolResultScopeSuffix != "" {
 			cacheScope += toolResultScopeSuffix + queryScopeDigest(bQuery, bRich)
+		}
+		if block.kind == "tool_result" {
+			cacheScope += profileScope
 		}
 		if len(lockedRoutes) > 0 {
 			route := lockedRoutes[routeByBlock[i]]
@@ -1945,6 +1963,7 @@ func (s *Server) rewriteRequest(
 		}
 		if s.prefixCache != nil {
 			if stored, handle, hit := s.prefixCache.LookupReplacement(cacheScope, block.content); hit {
+				feedback.observe(i, block, handle)
 				// The first decision wins: replaced bytes are re-sent exactly, and a
 				// block that went out raw stays raw in every conversation.
 				wire := block.content
@@ -1978,7 +1997,7 @@ func (s *Server) rewriteRequest(
 		// Undecided. A frozen block nobody sent replaced (a --resume history built
 		// without the proxy, an evicted entry) and a live block this request may not
 		// compress both go out raw now, which makes raw their first decision.
-		if !block.live || !allowNew {
+		if !block.live || !allowNew || feedback.protect(i, block) {
 			keepRaw(i, cacheScope)
 			if len(lockedRoutes) == 0 && block.kind == "tool_result" && !isDupToolBlock {
 				wire := block.content
@@ -2140,7 +2159,7 @@ func (s *Server) rewriteRequest(
 			epochSavedTok := 0
 			for ci := 0; ci < drainEnd; ci++ {
 				c := candidates[ci]
-				if c.alreadyEpoch || c.currentTok <= epochMinShortBlockTokens || freshSet[c.blockIdx] {
+				if c.alreadyEpoch || c.currentTok <= epochMinShortBlockTokens || freshSet[c.blockIdx] || feedback.protect(c.blockIdx, blocks[c.blockIdx]) {
 					continue
 				}
 				handle := ccrHandleOf(c.currentWire)

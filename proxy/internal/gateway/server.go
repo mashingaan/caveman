@@ -427,6 +427,7 @@ type Server struct {
 	breakpointPlan string
 	// epoch manages per-conversation TTL-aware aged tool_result epoch compaction.
 	// Nil when epoch_compact is "off" or unspecified.
+	toolProfiles              map[string]string
 	epoch                     *epochManager
 	compatCacheReadMultiplier func(path, model string) (float64, bool)
 	// ledger is the per-session token account the harm tripwire reasons over, and
@@ -577,6 +578,7 @@ type Config struct {
 	// EpochCompact enables aged tool_result epoch compaction when set to
 	// "ttl_aware" or "ttl_only". Empty, "off", and unknown values keep it off.
 	EpochCompact string
+	ToolProfiles map[string]string
 	// CompatCacheReadMultiplier looks up the cached input price ratio for a
 	// named compat route and exact model. A miss keeps the uncached default.
 	CompatCacheReadMultiplier func(path, model string) (float64, bool)
@@ -702,6 +704,7 @@ func New(cfg Config) *Server {
 		subscriptionCompress: cfg.SubscriptionCompress,
 		toolSchemaStrip:      cfg.ToolSchemaStrip,
 		breakpointPlan:       cfg.BreakpointPlan,
+		toolProfiles:         cfg.ToolProfiles,
 		epoch:                newEpochManager(cfg.EpochCompact, cfg.EpochClock),
 		ledger:               newSessionLedger(),
 		httpClient:           client,

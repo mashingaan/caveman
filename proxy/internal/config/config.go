@@ -71,6 +71,8 @@ type Config struct {
 	// "smart_max", "aggressive", "max". Unknown values fail closed to "off".
 	// Also set via CAVEMAN_TRIM_LEVEL.
 	TrimLevel string `yaml:"trim_level"`
+	// Exact endpoint|model keys. Unlisted routes retain the global behavior.
+	ToolProfiles map[string]string `yaml:"tool_profiles"`
 	// EpochCompact selects aged tool_result epoch compaction in compress mode.
 	// Empty defaults to "ttl_aware" (opportunistic free compaction after prompt-
 	// cache TTL expiry plus conservative short-horizon break-even compaction on
@@ -235,6 +237,17 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("auth_token: in %s is ignored — the inbound token is read only from the CAVEMAN_AUTH_TOKEN environment variable; remove the key", path)
 	}
 	cfg = cfg.withDefaults()
+	for k, v := range cfg.ToolProfiles {
+		route, model, ok := strings.Cut(k, "|")
+		if !ok || !strings.HasPrefix(route, "/") || model == "" {
+			return Config{}, fmt.Errorf("tool_profiles: expected /endpoint|model")
+		}
+		switch v {
+		case "balanced", "smart_max", "adaptive":
+		default:
+			return Config{}, fmt.Errorf("tool_profiles: expected balanced, smart_max or adaptive")
+		}
+	}
 	if err := validateAuthToken(cfg.AuthToken); err != nil {
 		return Config{}, err
 	}
