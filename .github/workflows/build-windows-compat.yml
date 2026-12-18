@@ -1,0 +1,52 @@
+name: Windows compat proxy
+on:
+  push:
+    branches: [build-session-local]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      CGO_ENABLED: '1'
+      CC: gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Build and verify Windows proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcc --version
+          go build -trimpath -ldflags "-X main.version=bin-v5.1.0-pr1681.bd67715-session.8a7fd2b -buildid= -s -w -extldflags '-Wl,--no-insert-timestamp -static'" -o caveman-proxy.exe ./proxy/cmd/caveman-proxy
+          go test -trimpath -run 'TestOpenCodeSessionID|TestReleaseShapeSubscriptionReadOfTypeScriptCompresses|TestCompatCacheRead|TestCompatEpochDiscount|TestCacheEconomicsGate|TestEpochCompaction' ./proxy/internal/config ./proxy/internal/gateway ./proxy/internal/standalone
+          go version -m caveman-proxy.exe | grep CGO_ENABLED=1
+          sha256sum caveman-proxy.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-compat-proxy
+          path: caveman-proxy.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  linux-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - run: go test -timeout 6m ./proxy/internal/config ./proxy/internal/gateway ./proxy/internal/standalone
+        env:
+          CGO_ENABLED: '1'
+
